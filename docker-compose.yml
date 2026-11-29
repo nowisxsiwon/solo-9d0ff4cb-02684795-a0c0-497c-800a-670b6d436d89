@@ -1,7 +1,7 @@
 services:
   pfc-watchdog:
     build: .
-    image: pfc-watchdog-drill:1.0.0
+    image: pfc-watchdog-drill:1.1.0
     container_name: pfc-watchdog-drill
     ports:
       - "8000:8000"

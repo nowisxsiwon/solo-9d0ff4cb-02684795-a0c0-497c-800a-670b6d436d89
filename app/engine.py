@@ -18,7 +18,7 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass, field
 
-from .models import SimulationRequest
+from .models import PacketIn, PauseIn, SimulationRequest
 
 # 浮点比较容差，避免累计误差影响“满阈值/静默期满”判定。
 EPS = 1e-9
@@ -47,6 +47,8 @@ class QState:
     dropped: list[dict] = field(default_factory=list)
     isolation_times: list[float] = field(default_factory=list)
     recovery_times: list[float] = field(default_factory=list)
+    # 本刻被「同刻暂停记录」拦下的报文 id：仅本刻评估期间暂缓发出，评估后清空。
+    held: set[str] = field(default_factory=set)
 
 
 def simulate(req: SimulationRequest) -> dict:
@@ -102,10 +104,16 @@ def simulate(req: SimulationRequest) -> dict:
         q.recovery_times.append(t)
 
     def dispatch(q: QState, t: float) -> None:
-        """未暂停且未隔离：待发报文立即全部发出（同一出口，按入队顺序）。"""
+        """未暂停且未隔离：待发报文立即全部发出（同一出口，按入队顺序）。
+        held 中的报文同刻才被暂停记录拦下，本刻不发，下一刻起正常处置。"""
+        remaining: deque[Packet] = deque()
         while q.pending:
             pkt = q.pending.popleft()
-            q.sent.append({"packet_id": pkt.id, "time": t})
+            if pkt.id in q.held:
+                remaining.append(pkt)
+            else:
+                q.sent.append({"packet_id": pkt.id, "time": t})
+        q.pending = remaining
 
     def evaluate(q: QState, t: float) -> None:
         """在时刻 t 的统一状态判定与报文处置（先判定隔离/恢复，后处置包）。"""
@@ -171,12 +179,12 @@ def simulate(req: SimulationRequest) -> dict:
 
         if isinstance(item, PacketIn):
             q.pending.append(Packet(id=item.id, enqueue_time=t))
-            # 入队时若已处于暂停：积压从空变非空，连续受限计时从此刻起算。
+            # 入队时若已处于暂停且连续受限计时尚未起算：从该包到达起算
+            # （覆盖「先有暂停记录、后到包」的时序；同刻暂停记录在其后应用时也会补算）。
             if (
                 not q.isolated
                 and q.pause_until is not None
                 and q.streak_start is None
-                and len(q.pending) == 1
             ):
                 q.streak_start = t
             return
@@ -224,12 +232,28 @@ def simulate(req: SimulationRequest) -> dict:
         cur = t
         if t > req.end + EPS:
             break
+        paused_queues: set[int] = set()
         while idx < len(inputs) and inputs[idx][0] <= t + EPS:
             _, _, item = inputs[idx]
-            apply_input(states[item.queue], item, t)
+            q = states[item.queue]
+            apply_input(q, item, t)
+            if isinstance(item, PauseIn):
+                paused_queues.add(q.queue)
             idx += 1
+        # 同刻存在暂停记录、且批次结束后仍处于暂停的队列：本刻入队的报文视为先被
+        # 暂停拦下，本刻不发出（duration=0 解停的队列不在此列），保证暂停对同刻报文生效。
+        for qi in paused_queues:
+            q = states[qi]
+            if q.pause_until is not None:
+                q.held = {
+                    pkt.id for pkt in q.pending if abs(pkt.enqueue_time - t) <= EPS
+                }
+                if not q.isolated and q.streak_start is None and q.pending:
+                    q.streak_start = t
         for q in states:
             evaluate(q, cur)
+        for q in states:
+            q.held.clear()  # 标记只在本刻评估期间有效。
 
     # ---------- 终点当刻的最终处置（end 时刻的输入已在上面处理） ----------
 

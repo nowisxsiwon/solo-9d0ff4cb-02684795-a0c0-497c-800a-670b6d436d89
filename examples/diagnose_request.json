@@ -1,0 +1,16 @@
+{
+  "threshold": 1000,
+  "silence": 10,
+  "alert_duration": 20,
+  "end": 100,
+  "packets": [
+    {"id": "a1", "egress": "A", "queue": 0, "enqueue_time": 0, "next_hop_egress": "B", "next_hop_queue": 0},
+    {"id": "b1", "egress": "B", "queue": 0, "enqueue_time": 0, "next_hop_egress": "C", "next_hop_queue": 0},
+    {"id": "c1", "egress": "C", "queue": 0, "enqueue_time": 0, "next_hop_egress": "A", "next_hop_queue": 0}
+  ],
+  "pauses": [
+    {"egress": "A", "queue": 0, "time": 0, "duration": 200},
+    {"egress": "B", "queue": 0, "time": 0, "duration": 200},
+    {"egress": "C", "queue": 0, "time": 0, "duration": 200}
+  ]
+}

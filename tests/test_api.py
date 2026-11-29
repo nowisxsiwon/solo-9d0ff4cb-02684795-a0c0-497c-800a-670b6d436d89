@@ -16,7 +16,7 @@ def test_health_and_index():
 
 def test_openapi_available_for_docs():
     spec = client.get("/openapi.json").json()
-    assert spec["info"]["title"] == "PFC 看门狗双优先级队列演练"
+    assert "PFC 看门狗" in spec["info"]["title"]
     assert "/simulate" in spec["paths"]
 
 

@@ -1,0 +1,4 @@
+# 本地自测依赖（镜像运行时不需要）；生产依赖见 requirements.txt
+-r requirements.txt
+pytest==9.2.0
+httpx==0.28.1
